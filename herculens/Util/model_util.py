@@ -334,12 +334,18 @@ def source_plane_mask_from_arc_mask(
     enclosed by the traced boundary — these pixels are regularised by the
     source prior (e.g. CorrelatedField) rather than excluded.
 
+    The Delaunay triangles tile the convex hull of the ray-traced points without
+    overlap, so a source pixel belongs to the alpha shape exactly when the triangle
+    containing it is kept. That triangle is found by point location
+    (``scipy.spatial.Delaunay.find_simplex``), which scales as
+    O(N_pixels log N_triangles) instead of testing every pixel against every triangle.
+
     Parameters
     ----------
     lens_image : LensImage
         Herculens LensImage instance. Must have source_arc_mask and a pixelated
         source model with an associated pixel_grid.
-    mass_params : list of dict
+    kwargs_lens : list of dict
         Lens mass model kwargs.
     alpha : float or None
         Circumradius threshold in arcsec. Delaunay triangles with circumradius
@@ -389,10 +395,9 @@ def source_plane_mask_from_arc_mask(
     with np.errstate(divide='ignore', invalid='ignore'):
         circumradius = np.where(area > 0, (a * b * c) / (4.0 * area), np.inf)
 
-    accepted = simplices[circumradius <= alpha]             # (K, 3)
-    tri_pts = pts[accepted]                                 # (K, 3, 2)
+    keep = circumradius <= alpha                            # (M,) triangles of the alpha shape
 
-    # --- Step 3: vectorized point-in-triangle test for each source pixel ---
+    # --- Step 3: point location of each source pixel in the triangulation ---
     # Use get_source_coordinates so that the adaptive grid case (adaptive_grid=True)
     # correctly returns the dynamically computed source extent, rather than the
     # placeholder grid that spans the full image FOV.
@@ -401,26 +406,10 @@ def source_plane_mask_from_arc_mask(
     y_src = np.array(y_src)
     test_pts = np.column_stack([x_src.ravel(), y_src.ravel()])  # (P, 2)
 
-    source_mask_flat = np.zeros(len(test_pts), dtype=bool)
-    batch_size = 64
-    for i in range(0, len(tri_pts), batch_size):
-        Ab = tri_pts[i:i + batch_size, 0, :]               # (b, 2)
-        Bb = tri_pts[i:i + batch_size, 1, :]
-        Cb = tri_pts[i:i + batch_size, 2, :]
-        v0 = Cb - Ab                                        # (b, 2)
-        v1 = Bb - Ab
-        v2 = test_pts[:, None, :] - Ab[None, :, :]         # (P, b, 2)
-        dot00 = (v0 * v0).sum(-1)                           # (b,)
-        dot01 = (v0 * v1).sum(-1)
-        dot11 = (v1 * v1).sum(-1)
-        dot02 = (v2 * v0[None]).sum(-1)                     # (P, b)
-        dot12 = (v2 * v1[None]).sum(-1)
-        denom = dot00 * dot11 - dot01 ** 2                  # (b,)
-        inv = np.where(np.abs(denom) > 1e-30,
-                       1.0 / np.maximum(np.abs(denom), 1e-30), 0.0)
-        u = (dot11[None] * dot02 - dot01[None] * dot12) * inv[None]
-        v = (dot00[None] * dot12 - dot01[None] * dot02) * inv[None]
-        source_mask_flat |= ((u >= 0) & (v >= 0) & (u + v <= 1)).any(axis=1)
+    # index of the triangle containing each pixel (-1 outside the convex hull);
+    # a pixel is in the alpha shape if its triangle is kept
+    simplex = tri.find_simplex(test_pts)                   # (P,)
+    source_mask_flat = (simplex >= 0) & keep[np.clip(simplex, 0, None)]
 
     source_mask = source_mask_flat.reshape(x_src.shape)
 
