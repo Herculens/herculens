@@ -334,9 +334,9 @@ class Sersic(SersicBase):
             Partial derivative of the Sersic profile with respect to y.
         """
         def _function(p):
-            return self.function(p[0], p[1], 
-                                 R_sersic, n_sersic, e1, e2,
-                                 center_x, center_y, amp,
+            return self.function(p[0], p[1], amp=amp, R_sersic=R_sersic,
+                                 n_sersic=n_sersic, e1=e1, e2=e2,
+                                 center_x=center_x, center_y=center_y,
                                  max_R_frac=max_R_frac)
         
         grad_function = grad(_function)
