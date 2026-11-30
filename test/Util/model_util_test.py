@@ -157,3 +157,82 @@ def test_draw_samples_from_covariance():
     assert samples.shape == (num_samples, 2)
     # Test that the samples have the correct covariance
     assert np.allclose(np.cov(samples.T), cov, rtol=1e-1)
+
+
+def _source_plane_mask_bruteforce(lens_image, kwargs_lens, alpha, source_arc_mask=None):
+    """Reference: the original brute-force version of source_plane_mask_from_arc_mask,
+    which tests every source pixel against every kept Delaunay triangle."""
+    from scipy.spatial import Delaunay
+    arc_mask = np.array(lens_image.source_arc_mask if source_arc_mask is None else source_arc_mask).astype(bool)
+    x_img, y_img = lens_image.Grid.pixel_coordinates
+    beta_x, beta_y = lens_image.MassModel.ray_shooting(x_img[arc_mask], y_img[arc_mask], kwargs_lens)
+    pts = np.column_stack([np.array(beta_x), np.array(beta_y)])
+    simplices = Delaunay(pts).simplices
+    A, B, C = pts[simplices[:, 0]], pts[simplices[:, 1]], pts[simplices[:, 2]]
+    a = np.linalg.norm(B - C, axis=1)
+    b = np.linalg.norm(A - C, axis=1)
+    c = np.linalg.norm(A - B, axis=1)
+    s = (a + b + c) / 2.0
+    area = np.sqrt(np.maximum(s * (s - a) * (s - b) * (s - c), 0.0))
+    with np.errstate(divide='ignore', invalid='ignore'):
+        circumradius = np.where(area > 0, (a * b * c) / (4.0 * area), np.inf)
+    tri_pts = pts[simplices[circumradius <= alpha]]           # (K, 3, 2)
+    x_src, y_src, _ = lens_image.get_source_coordinates(kwargs_lens)
+    test_pts = np.column_stack([np.array(x_src).ravel(), np.array(y_src).ravel()])
+    v0 = tri_pts[:, 2] - tri_pts[:, 0]                        # (K, 2)
+    v1 = tri_pts[:, 1] - tri_pts[:, 0]
+    v2 = test_pts[:, None, :] - tri_pts[None, :, 0]           # (P, K, 2)
+    dot00, dot01, dot11 = (v0 * v0).sum(-1), (v0 * v1).sum(-1), (v1 * v1).sum(-1)
+    dot02, dot12 = (v2 * v0[None]).sum(-1), (v2 * v1[None]).sum(-1)
+    denom = dot00 * dot11 - dot01**2
+    inv = np.where(np.abs(denom) > 1e-30, 1.0 / np.maximum(np.abs(denom), 1e-30), 0.0)
+    u = (dot11[None] * dot02 - dot01[None] * dot12) * inv[None]
+    v = (dot00[None] * dot12 - dot01[None] * dot02) * inv[None]
+    inside = ((u >= 0) & (v >= 0) & (u + v <= 1)).any(axis=1)
+    return inside.reshape(np.array(x_src).shape)
+
+
+def test_source_plane_mask_from_arc_mask():
+    # Lens with an annular arc mask and a pixelated source on an adaptive grid
+    npix, pix_scl, num_pix_src = 40, 0.1, 30
+    pixel_grid = hcl.PixelGrid(nx=npix, ny=npix, ra_at_xy_0=-(npix - 1) / 2 * pix_scl,
+                               dec_at_xy_0=-(npix - 1) / 2 * pix_scl, transform_pix2angle=pix_scl * np.eye(2))
+    x, y = pixel_grid.pixel_coordinates
+    r = np.hypot(x, y)
+    arc_mask = (r > 0.7) & (r < 1.4) & (x > -1.2)  # asymmetric annulus
+    lens_image = hcl.LensImage(
+        pixel_grid,
+        hcl.PSF(psf_type='GAUSSIAN', fwhm=0.2, pixel_size=pix_scl),
+        noise_class=hcl.Noise(nx=npix, ny=npix, noise_map=np.ones((npix, npix))),
+        lens_mass_model_class=hcl.MassModel([hcl.SIE(), hcl.Shear()]),
+        source_model_class=hcl.LightModel(
+            hcl.PixelatedLight(adaptive_grid=True),
+            pixel_adaptive_grid=True,
+            kwargs_pixelated={'num_pixels': num_pix_src},
+        ),
+        source_arc_mask=arc_mask,
+    )
+    kwargs_lens = [
+        {'theta_E': 1.0, 'e1': 0.1, 'e2': -0.05, 'center_x': 0.02, 'center_y': -0.01},
+        {'gamma1': 0.04, 'gamma2': 0.02},
+    ]
+
+    for alpha in (1, 0.05):
+        # arc mask from the LensImage
+        mask = mut.source_plane_mask_from_arc_mask(lens_image, kwargs_lens, alpha=alpha)
+        assert mask.shape == (num_pix_src, num_pix_src)
+        assert mask.dtype == bool
+        assert mask.any()
+        # same mask as the brute-force point-in-triangle test
+        reference = _source_plane_mask_bruteforce(lens_image, kwargs_lens, alpha)
+        assert np.array_equal(mask, reference)
+        # arc mask given explicitly
+        mask_explicit = mut.source_plane_mask_from_arc_mask(lens_image, kwargs_lens, alpha=alpha,
+                                                            source_arc_mask=arc_mask)
+        assert np.array_equal(mask_explicit, reference)
+
+    # dilation only adds pixels
+    mask = mut.source_plane_mask_from_arc_mask(lens_image, kwargs_lens, alpha=1)
+    mask_dilated = mut.source_plane_mask_from_arc_mask(lens_image, kwargs_lens, alpha=1, dilation_iterations=2)
+    assert mask_dilated.sum() >= mask.sum()
+    assert np.all(mask_dilated[mask])
