@@ -9,7 +9,9 @@ These rules apply to humans and AI agents alike.
 - Single source of truth: each fact is written in one place; elsewhere, link to it.
 
 ## Tests
-- Location: `test/<Subpackage>/<module>_test.py`, mirroring `herculens/`.
+- Location: `test/<Subpackage>/<module>_test.py`, mirroring `herculens/`. Test file names must be
+  unique across `test/` (there are no `__init__.py` files), hence prefixes such as
+  `test/LightModel/Profiles/light_pixelated_test.py`.
 - Coverage target: at least 90% of lines in `herculens/`, excluding the deprecated
   `herculens/Inference/legacy/` (see `[coverage:run]` in `setup.cfg`). New code comes with tests.
 - Use plain `pytest`, `numpy.testing` and basic JAX (`jit`, `grad`, `vmap`). Use more advanced
