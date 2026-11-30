@@ -7,6 +7,10 @@
 * `PixelGrid.plt_extent` was shrunk by half a pixel instead of widened along inverted axes (e.g. RA increasing to the left).
 * `PixelGrid.create_model_grid` placed the new grid off-center by one pixel when the x-axis is inverted or the grid is rotated. Pixelated source grids and plots of such data are shifted accordingly.
 * `PixelGrid.pixel_coordinates` were scrambled for non-square grids. `Util.util.array2image(array, nx, ny)` now returns an array of shape `(ny, nx)` (previously `(nx, ny)`). Note that `LensImage` does not support non-square images yet.
+* `Sersic.derivatives` (hence `LightModel.spatial_derivatives`) passed the profile parameters in the wrong order since 0.4.0, giving wrong derivatives (or a division by zero for `e1 = 0`).
+* Pixelated light profile: interpolated derivatives (`derivative_type='interpol'`, the default) had the wrong sign along inverted axes and were incorrect for rotated grids.
+* `MPLightModel.spatial_derivatives` raised a `TypeError` and did not skip planes without a light model. It now returns an array of shape (number of planes with light, 2, ...).
+* Pixelated light profile: `num_amplitudes` returned the number of pixels along x instead of the total number of pixels.
 
 ## 0.4.0 (2026-11-19)
 
