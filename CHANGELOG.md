@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+* `PixelGrid.plt_extent` was shrunk by half a pixel instead of widened along inverted axes (e.g. RA increasing to the left).
+* `PixelGrid.create_model_grid` placed the new grid off-center by one pixel when the x-axis is inverted or the grid is rotated. Pixelated source grids and plots of such data are shifted accordingly.
+* `PixelGrid.pixel_coordinates` were scrambled for non-square grids. `Util.util.array2image(array, nx, ny)` now returns an array of shape `(ny, nx)` (previously `(nx, ny)`). Note that `LensImage` does not support non-square images yet.
+
 ## 0.4.0 (2026-11-19)
 
 ### Compatibility
