@@ -196,8 +196,8 @@ def data_noise_to_wavelet_potential(lens_image, kwargs_res, k_src=None,
     x_grid_psi, y_grid_psi = lens_image.MassModel.pixel_grid.pixel_coordinates
 
     # number of pixels and wavelet scales
-    nx_d, ny_d = x_grid_d.shape
-    nx_psi, ny_psi = x_grid_psi.shape
+    ny_d, nx_d = x_grid_d.shape
+    ny_psi, nx_psi = x_grid_psi.shape
     
     # compute derivatives of the source light at ray-shot coordinates
     source_deriv_x, source_deriv_y = source_model.spatial_derivatives(x_grid_rs, 

@@ -199,7 +199,7 @@ class Pixelated(object):
         self._delta_x = abs(x_grid[0, 1] - x_grid[0, 0])
         self._delta_y = abs(y_grid[1, 0] - y_grid[0, 0])
         # ensure the coordinates are cartesian by converting angular to pixel units
-        nx, ny = x_grid.shape
+        ny, nx = x_grid.shape
         x_grid, y_grid = self.pixel_grid.map_coord2pix(util.image2array(x_grid), 
                                                        util.image2array(y_grid))
         self._x_coords = util.array2image(x_grid, nx=nx, ny=ny)[0, :]
