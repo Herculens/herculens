@@ -113,6 +113,8 @@ class SersicBase(object):
           standard elliptical distance
         - `_e`: Exponent parameter for superelliptical distance calculation
         """
+        if not self._super:
+            return self._elliptical_radius(x, y, e1, e2, center_x, center_y)
         if self._radius_major_axis:
             phi_G, q = param_util.ellipticity2phi_q(e1, e2)
             x_shift = x - center_x
@@ -121,20 +123,50 @@ class SersicBase(object):
             sin_phi = jnp.sin(phi_G)
             xt1 = cos_phi * x_shift + sin_phi * y_shift
             xt2 = -sin_phi * x_shift + cos_phi * y_shift
-            if not self._super:
-                xt2difq2 = xt2 / (q * q)
-                r = jnp.sqrt(xt1 * xt1 + xt2 * xt2difq2)
-            else:
-                r = jnp.power(jnp.power(jnp.abs(xt1), self._e) + jnp.power(jnp.abs(xt2/q), self._e), 1/self._e)
+            r = jnp.power(jnp.power(jnp.abs(xt1), self._e) + jnp.power(jnp.abs(xt2/q), self._e), 1/self._e)
         else:
             x_, y_ = param_util.transform_e1e2_product_average(
                 x, y, e1, e2, center_x, center_y
             )
-            if not self._super:
-                r = jnp.sqrt(x_**2 + y_**2)
-            else:
-                r = jnp.power(jnp.power(jnp.abs(x_), self._e) + jnp.power(jnp.abs(y_), self._e), 1/self._e)
+            r = jnp.power(jnp.power(jnp.abs(x_), self._e) + jnp.power(jnp.abs(y_), self._e), 1/self._e)
         return r
+
+    def _elliptical_radius(self, x, y, e1, e2, center_x, center_y):
+        """Elliptical radius (i.e., for an exponent equal to 2), floored at the smoothing scale.
+
+        This is the same radius as the one obtained by rotating the coordinates
+        by the position angle phi and rescaling them with the axis ratio q, namely
+        sqrt(xt1^2 + xt2^2 / q^2) (major axis convention) or sqrt(q * xt1^2 + xt2^2 / q)
+        (product average convention), but it is written directly in terms of (e1, e2).
+        Since it does not rely on arctan2(e2, e1) nor on the square root of a vanishing
+        quantity, its gradient is finite for a round profile (e1 = e2 = 0) and
+        for coordinates that are exactly at the center of the profile.
+
+        NOTE: in the major axis convention the radius depends on |e| = sqrt(e1^2 + e2^2),
+        which has no unique derivative at e1 = e2 = 0. The derivative of |e| is set
+        to zero at that point.
+        """
+        c2 = e1**2 + e2**2
+        is_round = c2 == 0.
+        c = jnp.where(is_round, 0., jnp.sqrt(jnp.where(is_round, 1., c2)))
+        # same maximum ellipticity as in param_util.ellipticity2phi_q()
+        c_max = 0.9999
+        is_capped = c > c_max
+        scale = jnp.where(is_capped, c_max / jnp.where(is_capped, c, 1.), 1.)
+        e1_, e2_ = e1 * scale, e2 * scale
+        c = jnp.minimum(c, c_max)
+        x_shift = x - center_x
+        y_shift = y - center_y
+        # the symmetric matrix [[1 - e1, -e2], [-e2, 1 + e1]] has eigenvalues 1 - c and 1 + c
+        # along the major and minor axes, respectively, with q = (1 - c) / (1 + c)
+        u = (1. - e1_) * x_shift - e2_ * y_shift
+        v = - e2_ * x_shift + (1. + e1_) * y_shift
+        if self._radius_major_axis:
+            r2 = (u**2 + v**2) / (1. - c)**2
+        else:
+            r2 = (u**2 + v**2) / (1. - e1_**2 - e2_**2)
+        # the floor is applied before taking the square root so that the gradient is finite at r = 0
+        return jnp.sqrt(jnp.maximum(r2, self._s**2))
 
     def _total_flux(self, I_eff, r_eff, n_sersic):
         """Compute the total flux of a round Sersic profile.

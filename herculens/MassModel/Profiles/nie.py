@@ -8,6 +8,7 @@ __author__ = 'sibirrer', 'austinpeel', 'aymgal'
 
 
 import numpy as np
+import jax
 import jax.numpy as jnp
 import herculens.Util.util as util
 import herculens.Util.param_util as param_util
@@ -232,7 +233,9 @@ class NIEMajorAxis(object):
 
     param_names = ['b', 's', 'q', 'center_x', 'center_y']
 
-    def __init__(self, diff=0.0000000001):  # WARNING: this diff causes large numerical innacuracies in hessian()!
+    def __init__(self, diff=0.0000000001):
+        # NOTE: `diff` is not used anymore, as hessian() is computed with automatic
+        # differentiation; it is only kept for backward compatibility.
         self._diff = diff
         super(NIEMajorAxis, self).__init__()
 
@@ -248,24 +251,52 @@ class NIEMajorAxis(object):
         """
         q = jnp.clip(q, max=0.99999999)
         psi = self._psi(x, y, q, s)
-        f_x = b / jnp.sqrt(1. - q**2) * jnp.arctan(jnp.sqrt(1. - q**2) * x / (psi + s))
-        f_y = b / jnp.sqrt(1. - q**2) * jnp.arctanh(jnp.sqrt(1. - q**2) * y / (psi + q**2 * s))
+        # The textbook expressions are
+        #   f_x = b / sqrt(1 - q^2) * arctan(sqrt(1 - q^2) * x / (psi + s))
+        #   f_y = b / sqrt(1 - q^2) * arctanh(sqrt(1 - q^2) * y / (psi + q^2 * s))
+        # which are 0/0 when q rounds to 1 (e.g. in single precision for small ellipticities,
+        # where the clipping above has no effect). We thus write them as
+        # b * t * arctan(z) / z with z = sqrt(1 - q^2) * t, which is finite for z -> 0.
+        one_minus_q2 = 1. - q**2
+        t_x = x / (psi + s)
+        t_y = y / (psi + q**2 * s)
+        f_x = b * t_x * self._arctan_over_z(one_minus_q2 * t_x**2)
+        f_y = b * t_y * self._arctan_over_z(one_minus_q2 * t_y**2, hyperbolic=True)
         return f_x, f_y
 
     def hessian(self, x, y, b, s, q):
         """
         returns Hessian matrix of function d^2f/dx^2, d^f/dy^2, d^2/dxdy
         """
-        alpha_ra, alpha_dec = self.derivatives(x, y, b, s, q)
-        diff = self._diff
-        alpha_ra_dx, alpha_dec_dx = self.derivatives(x + diff, y, b, s, q)
-        alpha_ra_dy, alpha_dec_dy = self.derivatives(x, y + diff, b, s, q)
+        x, y = jnp.broadcast_arrays(jnp.asarray(x, dtype=float), jnp.asarray(y, dtype=float))
 
-        f_xx = (alpha_ra_dx - alpha_ra) / diff
-        f_xy = (alpha_ra_dy - alpha_ra) / diff
-        # f_yx = (alpha_dec_dx - alpha_dec)/diff
-        f_yy = (alpha_dec_dy - alpha_dec) / diff
+        def _derivatives(x_, y_):
+            return self.derivatives(x_, y_, b, s, q)
+
+        # derivatives() acts element-wise on (x, y), hence a forward-mode derivative
+        # along x (resp. y) gives the derivatives with respect to x (resp. y) at each position.
+        _, (f_xx, _) = jax.jvp(_derivatives, (x, y), (jnp.ones_like(x), jnp.zeros_like(y)))
+        _, (f_xy, f_yy) = jax.jvp(_derivatives, (x, y), (jnp.zeros_like(x), jnp.ones_like(y)))
         return f_xx, f_yy, f_xy
+
+    @staticmethod
+    def _arctan_over_z(z2, hyperbolic=False):
+        """
+        arctan(z) / z (or arctanh(z) / z if hyperbolic is True) as a function of z2 = z^2 >= 0,
+        using a series expansion for small z2 such that the value and its gradient
+        are well-defined at z2 = 0.
+
+        :param z2: squared argument z^2
+        :param hyperbolic: if True, returns arctanh(z) / z instead
+        :return: arctan(z) / z or arctanh(z) / z
+        """
+        z2_small = 1e-4  # the truncation error of the series below is < 2e-17 for z2 < 1e-4
+        sign = 1. if hyperbolic else -1.
+        series = 1. + sign * z2 / 3. + z2**2 / 5. + sign * z2**3 / 7.
+        is_small = z2 < z2_small
+        z = jnp.sqrt(jnp.where(is_small, z2_small, z2))
+        exact = (jnp.arctanh(z) if hyperbolic else jnp.arctan(z)) / z
+        return jnp.where(is_small, series, exact)
 
     @staticmethod
     def kappa(x, y, b, s, q):
