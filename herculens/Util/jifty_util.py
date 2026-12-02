@@ -720,7 +720,7 @@ def run_vi(
     # NOTE: 2 x the number of samples is effectively used and returned (it is called "mirror sampling")
     if n_samples is None:
         if quick_run is True:
-            n_samples = 16
+            n_samples = 4
         elif n_samples is None:
             def n_samples(iiter):
                 if iiter < n_total_iterations // 3:
