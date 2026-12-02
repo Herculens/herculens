@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### New features
+
+* `Plotter.model_summary`: option `show_reduced_chi2_arc_mask` to also indicate the reduced chi2 over the source arc mask.
+
 ### Fixes
 
 * `PixelGrid.plt_extent` was shrunk by half a pixel instead of widened along inverted axes (e.g. RA increasing to the left).
