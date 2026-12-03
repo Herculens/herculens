@@ -67,7 +67,7 @@ class Pixelated(object):
     def num_amplitudes(self):
         if self._x_coords is None:
             raise ValueError("No coordinates axes have been set for pixelated profile.")
-        return self._x_coords.size
+        return self._x_coords.size * self._y_coords.size
 
     @property
     def pixel_grid(self):
@@ -170,9 +170,12 @@ class Pixelated(object):
             pixels_x_coord, pixels_y_coord = self.pixel_grid.map_coord2pix(pixels_x_coord, pixels_y_coord)
         interp = interp_class(pixels_y_coord, pixels_x_coord, pixels,
                               allow_extrapolation=self._extrapol_bool)
-        # evaluate the interpolator
-        f_x = interp(y_, x_, dy=1) / self._delta_x
-        f_y = interp(y_, x_, dx=1) / self._delta_y
+        # derivatives along the pixel axes, converted to angular derivatives (chain rule)
+        f_xpix = interp(y_, x_, dy=1)
+        f_ypix = interp(y_, x_, dx=1)
+        M = self.pixel_grid.transform_angle2pix
+        f_x = M[0, 0] * f_xpix + M[1, 0] * f_ypix
+        f_y = M[0, 1] * f_xpix + M[1, 1] * f_ypix
         return f_x, f_y
 
     def _derivatives_autodiff(self, x, y, pixels_x_coord, pixels_y_coord, pixels):
@@ -199,7 +202,7 @@ class Pixelated(object):
         self._delta_x = abs(x_grid[0, 1] - x_grid[0, 0])
         self._delta_y = abs(y_grid[1, 0] - y_grid[0, 0])
         # ensure the coordinates are cartesian by converting angular to pixel units
-        nx, ny = x_grid.shape
+        ny, nx = x_grid.shape
         x_grid, y_grid = self.pixel_grid.map_coord2pix(util.image2array(x_grid), 
                                                        util.image2array(y_grid))
         self._x_coords = util.array2image(x_grid, nx=nx, ny=ny)[0, :]

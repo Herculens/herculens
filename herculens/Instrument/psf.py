@@ -35,11 +35,11 @@ class PSF(object):
         psf_type : str, one of {'NONE', 'PIXEL', 'GAUSSIAN'}
             Type of PSF model. Default is 'NONE'.
         fwhm : float, optional
-            Full width at half maximum, only required for 'GAUSSIAN' type.
-            Default is 'NONE'.
+            Full width at half maximum (in arcsec), only required for 'GAUSSIAN' type.
+            Default is None.
         truncation : float, optional
-            Truncation length (in units of sigma) for Gaussian model. Only
-            required for 'GAUSSIAN' type. Default is None.
+            Full width of the kernel (in units of FWHM) for Gaussian model. Only
+            required for 'GAUSSIAN' type. Default is 5.
         pixel_size : float, optional
             Pixel width (in arcsec). Required for 'GAUSSIAN' type. Default is None.
         kernel_point_source : array_like, optional
@@ -85,15 +85,16 @@ class PSF(object):
                     'kernel needs to have odd axis number, not ', np.shape(kernel_point_source))
             self._kernel_supersampling_factor = kernel_supersampling_factor
             if kernel_supersampling_factor > 1:
-                self._kernel_point_source_supersampled = kernel_point_source
+                self._kernel_point_source_supersampled = kernel_point_source / \
+                    np.sum(kernel_point_source)
                 kernel_point_source = kernel_util.degrade_kernel(
                     self._kernel_point_source_supersampled, self._kernel_supersampling_factor)
             self._kernel_point_source = kernel_point_source / \
                 np.sum(kernel_point_source)
             if isinstance(variance_boost_map, (float, int)):
-                variance_boost_map = np.full_like(
+                variance_boost_map = np.full(
                     self._kernel_point_source.shape,
-                    variance_boost_map,
+                    float(variance_boost_map),
                 )
             elif variance_boost_map.shape != self._kernel_point_source.shape:
                 raise ValueError("Variance boost map should have the same shape as the PSF kernel.")
@@ -102,6 +103,7 @@ class PSF(object):
         elif self.psf_type == 'NONE':
             self._kernel_point_source = np.zeros((3, 3))
             self._kernel_point_source[1, 1] = 1
+            self._kernel_supersampling_factor = 1
             self._var_boost_map = variance_boost_map
     
         else:
@@ -147,12 +149,8 @@ class PSF(object):
             return self._kernel_point_source_supersampled
 
         if self.psf_type == 'GAUSSIAN':
-            npix = self._truncation / self._pixel_size * supersampling_factor
-            npix = int(round(npix))
-            # Ensure an odd number of pixels
-            npix += 1 - npix % 2
             pixel_size = self._pixel_size / supersampling_factor
-            result = kernel_util.kernel_gaussian(npix, pixel_size, self._fwhm)
+            result = self.compute_gaussian_kernel(pixel_size, self.fwhm, self._truncation)
         elif self.psf_type == 'PIXEL':
             num_iter = 5 if iterative_supersampling else 0
             kernel = kernel_util.subgrid_kernel(self.kernel_point_source,
@@ -194,7 +192,8 @@ class PSF(object):
         Notes
         -----
         The `kernel_point_source` attribute is (re)computed according to the
-        new pixel size if the PSF type is GAUSSIAN.
+        new pixel size if the PSF type is GAUSSIAN, and the cached supersampled
+        kernel and blurring matrix are cleared.
 
         """
         self._pixel_size = pixel_size
@@ -203,6 +202,11 @@ class PSF(object):
             kernel = self.compute_gaussian_kernel(self._pixel_size, self.fwhm,
                                                   self._truncation)
             self._kernel_point_source = kernel
+            # clear quantities computed with the previous pixel size
+            self._kernel_supersampling_factor = 0
+            for name in ('_kernel_point_source_supersampled', '_blurring_matrix'):
+                if hasattr(self, name):
+                    delattr(self, name)
 
     def compute_gaussian_kernel(self, pixel_size, fwhm, truncation):
         """Compute a Gaussian kernel matrix to serve as PSF.
@@ -212,9 +216,9 @@ class PSF(object):
         pixel_size : float
             Pixel size in angular units (arc seconds).
         fwhm : float
-            Full width at half maximum of the Gaussian in pixel units.
+            Full width at half maximum of the Gaussian in angular units (arc seconds).
         truncation : float
-            Truncation length (in units of sigma) for the Gaussian.
+            Full width of the kernel (in units of FWHM).
 
         Returns
         -------
@@ -223,13 +227,13 @@ class PSF(object):
 
         """
         # Determine the number of pixels per side
-        npix = round(self._truncation * self.fwhm / self._pixel_size)
+        npix = round(truncation * fwhm / pixel_size)
         # Ensure an odd number
         npix += 1 - npix % 2
         # Evaluate the 2D Gaussian at the pixel positions
-        return kernel_util.kernel_gaussian(npix, self._pixel_size, self.fwhm)
+        return kernel_util.kernel_gaussian(npix, pixel_size, fwhm)
 
     @property
     def fwhm(self):
-        """Full width at half maximum of a Gaussian kernel in pixel units."""
+        """Full width at half maximum of a Gaussian kernel in angular units (arc seconds)."""
         return self._fwhm

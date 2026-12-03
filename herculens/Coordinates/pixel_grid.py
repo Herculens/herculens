@@ -117,8 +117,8 @@ class PixelGrid(Coordinates):
         """set of coordinates of the borders of the grid (useful for matplotlib functions)"""
         extent = copy.copy(self.extent)
         # WARNING: the following assumes NO ROTATION (i.e. coordinates axes aligned with x/y axes)
-        pix_scl_x = self._Mpix2a[0, 0]
-        pix_scl_y = self._Mpix2a[1, 1]
+        pix_scl_x = abs(self._Mpix2a[0, 0])
+        pix_scl_y = abs(self._Mpix2a[1, 1])
         if self.x_is_inverted:
             extent[0] += pix_scl_x / 2.
             extent[1] -= pix_scl_x / 2.
@@ -183,8 +183,9 @@ class PixelGrid(Coordinates):
 
         transform_pix2angle = self.transform_pix2angle / self.pixel_width * pixel_width
 
-        cx, cy = nx / 2., ny / 2.
+        # angular offset between pixel (0, 0) and the grid center, valid for any axis orientation
+        cx, cy = (nx - 1) / 2., (ny - 1) / 2.
         cra, cdec = transform_pix2angle.dot(np.array([cx, cy]))
-        ra_at_xy_0, dec_at_xy_0 = - cra + center_x + pixel_width/2., - cdec + center_y + pixel_width/2.
+        ra_at_xy_0, dec_at_xy_0 = center_x - cra, center_y - cdec
 
         return PixelGrid(nx, ny, transform_pix2angle, ra_at_xy_0, dec_at_xy_0)

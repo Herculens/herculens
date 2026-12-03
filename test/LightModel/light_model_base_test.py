@@ -54,6 +54,14 @@ class TestLightModelBase(unittest.TestCase):
                 self.kwargs_pixelated,
             )
 
+    def test_invalid_profile_in_list(self):
+        with self.assertRaises(ValueError):
+            LightModelBase([hcl.Sersic(), 42])
+
+    def test_pixelated_index_from_string(self):
+        light_model_base = LightModelBase(['SERSIC_ELLIPSE', 'PIXELATED'])
+        self.assertEqual(light_model_base.pixelated_index, 1)
+
     def test_is_light_profile_class(self):
         self.assertTrue(LightModelBase.is_light_profile_class(hcl.Sersic))
         self.assertFalse(LightModelBase.is_light_profile_class('INVALID_PROFILE'))

@@ -161,3 +161,50 @@ def test_spatial_derivatives(base_setup):
     sb_dx, sb_dy = model.spatial_derivatives(x, y, kwargs, k=0)
     assert sb_dx.shape == x.shape
     assert sb_dy.shape == x.shape
+
+
+def test_single_pixelated_profile():
+    # a model made of one pixelated profile gives the profile itself
+    grid = hcl.PixelGrid(nx=10, ny=10)
+    profile = hcl.PixelatedLight(interpolation_type='bilinear')
+    light_model = LightModel([profile], kwargs_pixelated={'num_pixels': 10})
+    light_model.set_pixel_grid(grid.create_model_grid(**light_model.pixel_grid_settings),
+                               data_pixel_area=grid.pixel_area)
+    x, y = grid.pixel_coordinates
+    pixels = np.random.default_rng(0).normal(size=(10, 10))
+    np.testing.assert_allclose(light_model.surface_brightness(x, y, [{'pixels': pixels}]),
+                               profile.function(x, y, pixels=pixels))
+
+
+@pytest.mark.parametrize("mode", ['single', 'repeated', 'loop'])
+def test_return_as_list(mode):
+    # the list contains one flux per profile, and sums to the total flux
+    if mode == 'single':
+        light_model, kwargs = LightModel([hcl.Sersic()]), get_light_model_instance('repeated')[1][:1]
+    elif mode == 'repeated':
+        light_model, kwargs = get_light_model_instance('unique')
+    else:
+        light_model, kwargs = get_light_model_instance('repeated')
+    x, y = np.array([0.1, -0.5, 1.2]), np.array([0.3, 0.2, -0.8])
+    flux_list = light_model.surface_brightness(x, y, kwargs, return_as_list=True)
+    assert len(flux_list) == len(kwargs)
+    np.testing.assert_allclose(np.sum(flux_list, axis=0), light_model.surface_brightness(x, y, kwargs),
+                               rtol=1e-6)
+
+
+def test_repeated_profiles_subset_not_implemented():
+    light_model, kwargs = get_light_model_instance('unique')
+    with pytest.raises(NotImplementedError):
+        light_model.surface_brightness(0.1, 0.2, kwargs, k=[0, 1])
+
+
+def test_param_name_list():
+    light_model = LightModel([hcl.Sersic(), hcl.GaussianEllipseLight()])
+    assert light_model.param_name_list == [hcl.Sersic.param_names, hcl.GaussianEllipseLight.param_names]
+
+
+def test_without_pixelated_profile():
+    light_model = LightModel([hcl.Sersic()])
+    assert light_model.pixelated_coordinates == (None, None)
+    assert light_model.pixelated_shape is None
+    assert light_model.pixel_is_adaptive is False
