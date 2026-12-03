@@ -7,10 +7,10 @@
 __author__ = 'sibirrer', 'austinpeel', 'aymgal'
 
 
+import warnings
 import numpy as np
-from functools import partial
 import jax.numpy as jnp
-from jax import random, jit
+from jax import random
 from herculens.Util import image_util
 
 
@@ -68,11 +68,10 @@ class Noise(object):
         self._noise_map = noise_map
         if exposure_time is not None:
             # make sure no negative exposure values are present no dividing by zero
-            if isinstance(exposure_time, int) or isinstance(exposure_time, float):
-                if exposure_time <= 1e-10:
-                    exposure_time = 1e-10
+            if np.ndim(exposure_time) == 0:
+                exposure_time = max(exposure_time, 1e-10)
             else:
-                exposure_time[exposure_time <= 1e-10] = 1e-10
+                exposure_time = np.maximum(exposure_time, 1e-10)
         self._exp_map = exposure_time
         self._background_rms = background_rms
         if (self._noise_map is None and self._background_rms is None
@@ -91,10 +90,11 @@ class Noise(object):
 
     def compute_noise_map_from_model(self, model, as_jax_array=True):
         if self._noise_map is not None:
-            UserWarning("Previous noise map will be replaced with new estimate from a model")
+            warnings.warn("Previous noise map will be replaced with new estimate from a model")
             self._noise_map = None
             #raise ValueError("A noise map has already been set!")
-        noise_map = jnp.sqrt(self.C_D_model(model))
+        # the boost map is not included here, as it is applied in C_D and C_D_model
+        noise_map = jnp.sqrt(self.total_variance(model, self.background_rms, self.exposure_map))
         self._reset_cache()
         self._noise_map = noise_map if as_jax_array else np.array(noise_map)
 
@@ -216,9 +216,8 @@ class Noise(object):
                 if self._data is None:
                     raise ValueError("No imaging data array has been set, impossible to estimate the diagonal covariance matrix")
                 self._C_D = self.total_variance(self._data, self.background_rms, self.exposure_map)
-        return self._C_D
+        return self.global_boost_map * self._C_D
 
-    @partial(jit, static_argnums=(0, 4))
     def C_D_model(self, model, background_rms=None, boost_map=1., 
                   force_recompute=False):
         """Returns the estimate of the variance per pixel (i.e. the diagonal
@@ -231,13 +230,14 @@ class Noise(object):
             Image model for shot noise (Poisson noise) estimation.
         background_rms : float, optional
             Standard deviation of the background noise. If not given, uses the
-            (fixed) value provided to the constructor, or is ignored if a 
-            (fixed) noise map has been provided.
+            (fixed) value provided to the constructor. Ignored if a (fixed) 
+            noise map has been provided, unless force_recompute is True.
         boost_map : jax.numpy.array, optional
             2D map (same dimensions as the model image), that contains
             multiplicative factors for the noise variance. By default 1.
         force_recompute : bool, optional
-            If True, forces the use of the fixed noise map. By default False.
+            If True, computes the variance from the model even if a fixed 
+            noise map has been provided. By default False.
 
         Returns
         -------
@@ -247,13 +247,12 @@ class Noise(object):
         if not force_recompute and self._noise_map is not None:
             # variance fixed by the noise map
             c_d = self._noise_map**2
-        elif self._background_rms is not None:
-            # variance computed based on model and fixed background RMS and exposure map
-            c_d = self.total_variance(model, self._background_rms, self.exposure_map)
         else:
-            # variance computed based on model, given background RMS and fixed exposure map
+            # variance computed based on model, background RMS and fixed exposure map
+            if background_rms is None:
+                background_rms = self._background_rms
             c_d = self.total_variance(model, background_rms, self.exposure_map)
-        return self.global_boost_map * boost_map * c_d
+        return jnp.asarray(self.global_boost_map * boost_map * c_d)
     
     def _reset_cache(self):
         if hasattr(self, '_C_D'):
