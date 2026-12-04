@@ -191,6 +191,42 @@ def averaging(grid, numGrid, numPix):
     small = grid.reshape([int(Nsmall), int(Nbig / Nsmall), int(Nsmall), int(Nbig / Nsmall)]).mean(3).mean(1)
     return small
 
+def clipped_min_max(values, clip_sigma=None):
+    """Minimum and maximum of an array, optionally limited to a number of standard
+    deviations around its mean.
+
+    With `clip_sigma`, the returned bounds are
+
+        max(values.min(), mean - clip_sigma * std)  and  min(values.max(), mean + clip_sigma * std),
+
+    such that a few values far away from the bulk of the distribution do not set
+    the bounds on their own. Unlike a hard rejection of the outliers, these bounds
+    are continuous functions of the values, and they do not require any sorting.
+
+    Parameters
+    ----------
+    values : array_like
+        Input values.
+    clip_sigma : float, optional
+        Maximum distance of the bounds to the mean of the values, in units of their
+        standard deviation. If None (default), the minimum and maximum are returned.
+        For reference, uniformly distributed values are not affected when
+        `clip_sigma` is larger than sqrt(3).
+
+    Returns
+    -------
+    (float, float)
+        Lower and upper bounds.
+    """
+    v_min, v_max = jnp.min(values), jnp.max(values)
+    if clip_sigma is None:
+        return v_min, v_max
+    mean, std = jnp.mean(values), jnp.std(values)
+    v_min = jnp.maximum(v_min, mean - clip_sigma * std)
+    v_max = jnp.minimum(v_max, mean + clip_sigma * std)
+    return v_min, v_max
+
+
 def fwhm2sigma(fwhm):
     """
 

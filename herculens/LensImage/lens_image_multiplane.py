@@ -12,6 +12,7 @@ import scipy.ndimage
 from functools import partial
 from herculens.LensImage.Numerics.numerics import Numerics
 from herculens.PointSourceModel.point_source_multiplane import MPPointSourceModel
+from herculens.Util import util
 
 
 class MPLensImage(object):
@@ -30,6 +31,7 @@ class MPLensImage(object):
         kwargs_numerics=None,
         point_source_model_class=None,
         kwargs_solver_point_source=None,
+        source_grid_clip_sigma=None,
     ):
         '''Generate a multi-plane lensed images from source light, lens mass/light, and point source models.
 
@@ -50,10 +52,11 @@ class MPLensImage(object):
         source_arc_masks : List of array_like, optional
             list of 2D boolean array to define the region over which the
             (pixelated) lensed source is modeled, one for each plane, by default None
-        source_grid_scale : float, optional
+        source_grid_scale : float or list of float, optional
             a float between 0 and 1 indicating a global scale factor for pixelated grids
             (e.g. 0.5 will set the pixel grid to be 50% the extent defined by the arc mask
-            traced back to the source plane), by default None
+            traced back to the source plane), or a list with one value for each light plane,
+            by default None
         conjugate_points : list of lists, optional
             a list of lists of arrays that can be traced back to each plane
             with the `MPLensImage.trace_conjugate_points` method, by default None
@@ -70,6 +73,14 @@ class MPLensImage(object):
             keyword arguments for the lens equation solver, forwarded to
             ``MPPointSourceModel.get_multiple_images()`` when evaluating
             ``'SOURCE_POSITION'`` point sources. by default None
+        source_grid_clip_sigma : float or list of float, optional
+            if not None, the extent of the adaptive pixelated grids is limited, along each axis,
+            to this number of standard deviations around the mean of the arc mask coordinates
+            traced back to the source plane. This prevents a few pixels of the arc mask that are
+            traced far away from the others to set the extent of the grid. The mean and standard
+            deviation are computed over all pixels of the arc mask. Either a single
+            value or a list with one value (or None) for each light plane. By default None,
+            i.e. the grids enclose all traced coordinates.
         '''
         self.Grid = grid_class
         self.PSF = psf_class
@@ -81,8 +92,19 @@ class MPLensImage(object):
 
         if source_grid_scale is None:
             self._source_grid_scale = [1.0] * self.MPLightModel.number_light_planes
+        elif np.isscalar(source_grid_scale):
+            self._source_grid_scale = [source_grid_scale] * self.MPLightModel.number_light_planes
         else:
             self._source_grid_scale = source_grid_scale
+
+        if source_grid_clip_sigma is None or np.isscalar(source_grid_clip_sigma):
+            self._source_grid_clip_sigma = [source_grid_clip_sigma] * self.MPLightModel.number_light_planes
+        else:
+            self._source_grid_clip_sigma = source_grid_clip_sigma
+        if len(self._source_grid_clip_sigma) != self.MPLightModel.number_light_planes:
+            raise ValueError("`source_grid_clip_sigma` must have one value for each light plane")
+        if any(c is not None and not c > 0 for c in self._source_grid_clip_sigma):
+            raise ValueError("`source_grid_clip_sigma` must be strictly positive (or None)")
 
         if conjugate_points is None:
             self.conjugate_points = [None] * self.MPMassModel.number_mass_planes
@@ -145,6 +167,10 @@ class MPLensImage(object):
             self.MPLightModel.number_light_planes,
             -1
         ).astype(bool)
+        # the full (flattened) super sampled masks are used instead of their outline
+        # when the extent of a pixelated grid is clipped (see `source_grid_clip_sigma`),
+        # as the mean and standard deviation of the outline are not the ones of the mask
+        self._source_arc_masks_flat_full_bool = self._source_arc_masks_flat.astype(bool)
 
     def point_source_image(self, kwargs_point_source, eta_flat, kwargs_mass, k=None):
         """Compute the PSF-convolved point source contribution to the image plane.
@@ -387,7 +413,7 @@ class MPLensImage(object):
         else:
             return None
 
-    def mask_extent(self, x_grid_src, y_grid_src, npix_src, source_grid_scale):
+    def mask_extent(self, x_grid_src, y_grid_src, npix_src, source_grid_scale, source_grid_clip_sigma=None):
         '''Calculate the extent of an arc mask in it's source plane.
 
         Parameters
@@ -402,6 +428,9 @@ class MPLensImage(object):
             A float between 0 and 1 indicating a global scale factor for the grid extent
             (e.g. 0.5 will set the pixel grid to be 50% the extent defined by the arc mask
             traced back to the source plane)
+        source_grid_clip_sigma : float, optional
+            If not None, the extent of the arc mask is limited, along each axis, to this number
+            of standard deviations around the mean of the positions, by default None.
 
         Returns
         -------
@@ -415,8 +444,8 @@ class MPLensImage(object):
             The bounds of the adaptive grid
         '''
         # create grid encompassed by ray-traced coordinates
-        x_left, x_right = x_grid_src.min(), x_grid_src.max()
-        y_bottom, y_top = y_grid_src.min(), y_grid_src.max()
+        x_left, x_right = util.clipped_min_max(x_grid_src, source_grid_clip_sigma)
+        y_bottom, y_top = util.clipped_min_max(y_grid_src, source_grid_clip_sigma)
         # center of the region
         cx = 0.5 * (x_left + x_right)
         cy = 0.5 * (y_bottom + y_top)
@@ -482,11 +511,17 @@ class MPLensImage(object):
                     grid_scale = self._source_grid_scale[i]
                 else:
                     grid_scale = source_grid_scale
+                clip_sigma = self._source_grid_clip_sigma[i]
+                if clip_sigma is None:
+                    mask_i = self._source_arc_masks_flat_bool[i]  # outline of the arc mask
+                else:
+                    mask_i = self._source_arc_masks_flat_full_bool[i]
                 x_adapt_i, y_adapt_i, extent_i = self.mask_extent(
-                    ra_grid_planes[i][self._source_arc_masks_flat_bool[i]],
-                    dec_grid_planes[i][self._source_arc_masks_flat_bool[i]],
+                    ra_grid_planes[i][mask_i],
+                    dec_grid_planes[i][mask_i],
                     npix_src,
-                    grid_scale
+                    grid_scale,
+                    source_grid_clip_sigma=clip_sigma,
                 )
                 x_adapt.append(x_adapt_i)
                 y_adapt.append(y_adapt_i)
