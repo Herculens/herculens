@@ -3,7 +3,11 @@
 import pytest
 import numpy as np
 
-from herculens.MassModel.mass_model import MassModel
+import numpy.testing as npt
+import jax
+
+import herculens as hcl
+from herculens.MassModel.mass_model import MassModel, ZeroMassModel
 from herculens.MassModel.Profiles.epl import EPL
 from herculens.MassModel.Profiles.shear import ShearGammaPsi
 from herculens.MassModel.Profiles.multipole import Multipole
@@ -111,7 +115,6 @@ def test_summation_methods(xy, comparisons):
     x, y = xy
     # unpack the comparisons
     alpha_method1, alpha_method2 = comparisons
-    print("WTF", alpha_method1, alpha_method2)
     # get the instance corresponding to the alpha_method
     mass_model1, kwargs_mass2 = get_mass_model_instance(alpha_method1)
     mass_model2, kwargs_mass2 = get_mass_model_instance(alpha_method2)
@@ -206,3 +209,45 @@ def test_magnification(base_setup):
     assert magnification.shape == x.shape
     magnification = model.magnification(x, y, kwargs, k=0)
     assert magnification.shape == x.shape
+
+
+def test_single_profile_index(base_setup):
+    # k as an integer evaluates only the k-th profile
+    (x, y), model, kwargs = base_setup
+    epl = model.func_list[0]
+    npt.assert_allclose(model.potential(x, y, kwargs, k=0), epl.function(x, y, **kwargs[0]))
+    npt.assert_allclose(model.alpha(x, y, kwargs, k=0), epl.derivatives(x, y, **kwargs[0]))
+    f_xx, f_yy, f_xy = epl.hessian(x, y, **kwargs[0])
+    npt.assert_allclose(model.hessian(x, y, kwargs, k=0), (f_xx, f_xy, f_xy, f_yy))
+
+
+def test_subset_not_implemented():
+    # selecting profiles is not supported by the scan and repeated-profile modes
+    epl = EPL()
+    with pytest.raises(NotImplementedError):
+        MassModel([epl, epl]).alpha(0.1, 0.2, 2 * [dict(theta_E=1., gamma=2., e1=0., e2=0.)], k=[0])
+    with pytest.raises(NotImplementedError):
+        MassModel([EPL(), EPL()], use_jax_scan=True).alpha(
+            0.1, 0.2, 2 * [dict(theta_E=1., gamma=2., e1=0., e2=0.)], k=[0])
+
+
+def test_no_profile():
+    mass_model = MassModel(None)
+    assert mass_model.func_list == []
+    x = np.array([0.3, -0.5])
+    npt.assert_allclose(mass_model.alpha(x, x, []), 0.)
+
+
+def test_zero_mass_model():
+    # no deflection, unit magnification
+    model = ZeroMassModel()
+    x, y = np.array([0.3, -0.5]), np.array([1., 0.2])
+    npt.assert_allclose(model.ray_shooting(x, y, None), (x, y))
+    for method in ('fermat_potential', 'potential', 'kappa', 'curl'):
+        npt.assert_allclose(getattr(model, method)(x, y, None), 0.)
+    npt.assert_allclose(model.alpha(x, y, None), 0.)
+    npt.assert_allclose(model.hessian(x, y, None), 0.)
+    npt.assert_allclose(model.gamma(x, y, None), 0.)
+    npt.assert_allclose(model.magnification(x, y, None), 1.)
+    # can be passed to a jitted function
+    npt.assert_allclose(jax.jit(lambda m: m.alpha(x, y, None))(model), 0.)

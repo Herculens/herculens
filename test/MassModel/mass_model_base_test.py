@@ -51,6 +51,8 @@ class TestMassModelBase(unittest.TestCase):
                 hcl.EPL(),
                 self.kwargs_pixelated,
             )
+        with self.assertRaises(TypeError):
+            MassModelBase([hcl.EPL(), 1])
 
     def test_is_mass_profile_class(self):
         self.assertTrue(MassModelBase.is_mass_profile_class(hcl.EPL))
@@ -62,12 +64,20 @@ class TestMassModelBase(unittest.TestCase):
         self.assertTrue(isinstance(profile_class, hcl.EPL))
 
     def test_get_class_from_string_PIXELATED(self):
-        profile_class = MassModelBase.get_class_from_string('PIXELATED', pixel_derivative_type= 'bicubic', pixel_interpol='autodiff')
+        profile_class = MassModelBase.get_class_from_string('PIXELATED', pixel_derivative_type='interpol', pixel_interpol='bicubic')
         self.assertTrue(isinstance(profile_class, hcl.PixelatedPotential))
+        self.assertEqual(profile_class._interp_type, 'bicubic')
+        self.assertEqual(profile_class._deriv_type, 'interpol')
+        # default settings
+        profile_class = MassModelBase.get_class_from_string('PIXELATED')
+        self.assertEqual(profile_class._interp_type, 'fast_bilinear')
+        self.assertEqual(profile_class._deriv_type, 'autodiff')
 
     def test_get_class_from_string_PIXELATED_FIXED(self):
         profile_class = MassModelBase.get_class_from_string('PIXELATED_FIXED', kwargs_pixel_grid_fixed={'func_pixel_grid': None})
         self.assertTrue(isinstance(profile_class, hcl.PixelatedFixed))
+        with self.assertRaises(ValueError):
+            MassModelBase.get_class_from_string('PIXELATED_FIXED')
 
     def test_get_class_from_string_invalid_profile(self):
         with self.assertRaises(ValueError):
@@ -84,6 +94,18 @@ class TestMassModelBase(unittest.TestCase):
         mass_model_base = MassModelBase(
             self.profile_list_base_instances,
         )
+        self.assertFalse(mass_model_base.has_pixels)
+        self.assertIsNone(mass_model_base.pixel_grid)
+        self.assertEqual(mass_model_base.pixelated_coordinates, (None, None))
+        self.assertIsNone(mass_model_base.pixelated_shape)
+
+        # pixelated profile given as a string
+        mass_model_base = MassModelBase(['SIS', 'PIXELATED_DIRAC'])
+        self.assertEqual(mass_model_base.pixelated_index, 1)
+
+    def test_no_profile(self):
+        mass_model_base = MassModelBase(None)
+        self.assertEqual(mass_model_base.func_list, [])
         self.assertFalse(mass_model_base.has_pixels)
 
     # Test features valid with a pixelated profile
