@@ -25,6 +25,18 @@
 * `PSF.set_pixel_size` did not update the cached supersampled kernel and blurring matrix.
 * `PSF` of type 'PIXEL': a scalar (or default) variance boost map had the wrong shape and was truncated to an integer.
 * `PSF` of type 'NONE': `kernel_supersampling_factor` raised an `AttributeError`.
+* `NIE`, `SIE` (default backend) and `SIS` returned NaN in single precision (JAX default) for round profiles (`e1 = e2 = 0`, always the case for `SIS`). The NIE deflection now uses a series expansion close to `q = 1`, and `SIS` uses its own analytical expressions.
+* `NIE` (hence `SIE` and `SIS`) hessian was computed by finite differences: zero in single precision, ~1e-6 relative error in double precision. It is now computed by automatic differentiation. This affects `kappa`, `gamma` and `magnification` of models using these profiles. The `diff` argument of `NIEMajorAxis` is removed.
+* `SIS.theta2rho` and `SIS.mass_3d` returned `None`, and `SIS.density` raised a `TypeError`.
+* `PointMass.function` and `ShearGammaPsi.function` (lensing potential) failed under `jax.jit` and `jax.grad`.
+* `PIEMD` and `DPIE` lost their `scale_flag` when passed as arguments to a jitted function.
+* Gaussian mass profile: the default upper bound of `sigma_y` was 0.
+* Pixelated potential with `derivative_type='interpol'`: deflection angles had the wrong sign along inverted axes and were incorrect for rotated grids, and the `f_xy` hessian component was off by a factor `1 / pixel_size**2`.
+* `MassModel(['PIXELATED'])` (profile given as a string) raised a `ValueError`, and the `pixel_interpol` and `pixel_derivative_type` settings were ignored.
+* `PixelatedPotentialDirac.function` failed on 2D coordinate arrays. Its `derivatives` (which raised an `AttributeError`) now raise `NotImplementedError`, so the 'PIXELATED_DIRAC' option of `SensitivityMapping` remains unavailable.
+* `MassModel(None)` raised a `TypeError`; it now creates a model without profiles.
+* `ZeroMassModel.magnification` returned 0 instead of 1.
+* `MPMassModel.mp_profile_type_list` contained the profile list of a dummy model instead of `None` for planes without mass, when built from `MassModel` instances.
 
 ## 0.4.0 (2026-11-19)
 
