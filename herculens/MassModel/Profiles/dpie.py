@@ -155,7 +155,7 @@ def unflatten_func(aux_data, children):
     obj = object.__new__(DPIE)
     obj._piemd = children[0]
     obj._r_soft = aux_data['r_soft']
-    obj._flag_dpie = aux_data['scale_flag']
+    obj._scale_flag = aux_data['scale_flag']
     return obj
 
 register_pytree_node(DPIE, flatten_func, unflatten_func)

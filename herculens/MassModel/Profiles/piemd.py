@@ -274,7 +274,7 @@ def unflatten_func(aux_data, children):
     # Here we avoid `__init__` because it has extra logic we don't require:
     obj = object.__new__(PIEMD)
     obj._r_soft = aux_data['r_soft']
-    obj._flag_dpie = aux_data['scale_flag']
+    obj._scale_flag = aux_data['scale_flag']
     return obj
 
 register_pytree_node(PIEMD, flatten_func, unflatten_func)
