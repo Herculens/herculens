@@ -15,6 +15,7 @@ from jax import random
 
 from herculens.LensImage.Numerics.numerics import Numerics
 from herculens.LensImage.lensing_operator import LensingOperator
+from herculens.Util import util
 
 
 __all__ = ['LensImage', 'LensImage3D']
@@ -34,7 +35,9 @@ class LensImage(object):
             point_source_model_class=None, 
             source_arc_mask=None,
             kwargs_numerics=None,
-            kwargs_lens_equation_solver=None
+            kwargs_lens_equation_solver=None,
+            source_grid_scale=1.,
+            source_grid_clip_sigma=None,
         ):
         """
         :param grid_class: coordinate system, instance of PixelGrid() from herculens.Coordinates.pixel_grid
@@ -47,6 +50,12 @@ class LensImage(object):
         :param source_arc_mask: 2D boolean array to define the region over which the (pixelated) lensed source is modeled
         :param kwargs_numerics: keyword arguments for various numerical settings (see herculens.Numerics.numerics)
         :param kwargs_lens_equation_solver: TODO
+        :param source_grid_scale: scale factor for the extent of the adaptive source grid (e.g. 0.5 will set the
+            grid to be 50% of the extent defined by the arc mask traced back to the source plane), by default 1
+        :param source_grid_clip_sigma: if not None, the extent of the adaptive source grid is limited, along each axis,
+            to this number of standard deviations around the mean of the arc mask coordinates traced back to the source plane.
+            This prevents a few pixels of the arc mask that are traced far away from the others to set the extent of the grid.
+            By default None, i.e. the grid encloses all traced coordinates.
         """
         self.Grid = grid_class
         self.PSF = psf_class
@@ -106,6 +115,14 @@ class LensImage(object):
                              "provided with adaptive source grid")
         if self.source_arc_mask is not None:
             self._src_arc_mask_bool = source_arc_mask.astype(bool)
+        if source_grid_scale is None:
+            source_grid_scale = 1.
+        if not source_grid_scale > 0:
+            raise ValueError("`source_grid_scale` must be strictly positive")
+        self._source_grid_scale = source_grid_scale
+        if source_grid_clip_sigma is not None and not source_grid_clip_sigma > 0:
+            raise ValueError("`source_grid_clip_sigma` must be strictly positive (or None)")
+        self._source_grid_clip_sigma = source_grid_clip_sigma
 
         if kwargs_numerics is None:
             kwargs_numerics = {}
@@ -384,8 +401,8 @@ class LensImage(object):
         x_grid_src = x_grid_src[self._src_arc_mask_bool]
         y_grid_src = y_grid_src[self._src_arc_mask_bool]
         # create grid encompassed by ray-shot coordinates
-        x_left, x_right = x_grid_src.min(), x_grid_src.max()
-        y_bottom, y_top = y_grid_src.min(), y_grid_src.max()
+        x_left, x_right = util.clipped_min_max(x_grid_src, self._source_grid_clip_sigma)
+        y_bottom, y_top = util.clipped_min_max(y_grid_src, self._source_grid_clip_sigma)
         # center of the region
         cx = 0.5 * (x_left + x_right)
         cy = 0.5 * (y_bottom + y_top)
@@ -393,7 +410,7 @@ class LensImage(object):
         width  = jnp.abs(x_left - x_right)
         height = jnp.abs(y_bottom - y_top)
         # choose the largest of the two to end up with a square region
-        half_size = jnp.maximum(height, width) / 2.
+        half_size = self._source_grid_scale * jnp.maximum(height, width) / 2.
         # recompute the new boundaries
         x_left = cx - half_size
         x_right = cx + half_size

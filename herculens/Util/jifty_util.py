@@ -139,10 +139,11 @@ def prepare_correlated_field(
     # Finalize the correlated field
     field_transform = cfm.finalize()
 
-    # Apply non-linear transformation to get the final light model
-    if non_linearity == 'exp':
-        field_transform = ExpCroppedFieldTransform(key, field_transform, border_xy, border_wl)
-        
+    # Crop the borders and apply the (optional) non-linear transformation to get the final model
+    field_transform = CroppedFieldTransform(
+        key, field_transform, border_xy, border_wl, non_linearity=non_linearity,
+    )
+
     return cfm, field_transform, num_pix_xy_tot, num_pix_wl_tot
 
 
@@ -291,8 +292,14 @@ def TruncatedLognormalTransform(loc, scale, low, high, key):
         return {key: jnp.exp(_loc + _scale * jax.scipy.special.ndtri(u_trunc))}
     return jft.Model(_fn, domain={key: ShapeWithDtype(shape, jnp.float64)})
 
-def ExpCroppedFieldTransform(key, cf, bxy, bwl):
-    #print(f"Exponential Cropped correlated field prior for '{key}'")
+def CroppedFieldTransform(key, cf, bxy, bwl, non_linearity='none'):
+    """Crop the borders of a correlated field and optionally apply a non-linearity.
+
+    The returned model always outputs a dictionary ``{key: field}``, whatever
+    the non-linearity ('exp' or 'none').
+    """
+    if non_linearity not in ['exp', 'none']:
+        raise ValueError(f"Non-linearity '{non_linearity}' not implemented.")
     def crop(x):
         x_ = cf(x)
         if bwl == 0:
@@ -303,10 +310,15 @@ def ExpCroppedFieldTransform(key, cf, bxy, bwl):
             if bxy > 0:
                 x_ = x_[:, bxy:-bxy, bxy:-bxy]
         return x_
-    return jft.Model(
-        lambda x: {key: jnp.exp(crop(x))},  # here the target key is different from domain keys below
-        domain=cf.domain,
-    )
+    if non_linearity == 'exp':
+        func = lambda x: {key: jnp.exp(crop(x))}  # here the target key is different from domain keys below
+    else:
+        func = lambda x: {key: crop(x)}
+    return jft.Model(func, domain=cf.domain)
+
+def ExpCroppedFieldTransform(key, cf, bxy, bwl):
+    #print(f"Exponential Cropped correlated field prior for '{key}'")
+    return CroppedFieldTransform(key, cf, bxy, bwl, non_linearity='exp')
 
 def numpyro_to_nifty_prior(
         numpyro_model, 

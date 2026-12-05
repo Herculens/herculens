@@ -132,7 +132,7 @@ class Numerics(object):
         if unconvolved is True or self._conv is None:
             image_conv = image_low_res
         else:
-            psf_kernel = kwargs_psf['pixels'] if kwargs_psf is not None else None
+            psf_kernel = kwargs_psf.get('pixels', None) if kwargs_psf is not None else None
             if psf_kernel is not None and self._psf_type == 'PIXEL':
                 if self._high_res_return:
                     raise NotImplementedError(
@@ -222,7 +222,7 @@ class Numerics(object):
             # Native resolution rendering
             result = jnp.zeros(self._pixel_grid.num_pixel_axes)
 
-            psf_kernel = kwargs_psf['pixels'] if kwargs_psf is not None else None
+            psf_kernel = kwargs_psf.get('pixels', None) if kwargs_psf is not None else None
             if psf_kernel is None:
                 kernel = self._psf.kernel_point_source.T
             else:
