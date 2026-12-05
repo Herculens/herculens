@@ -8,6 +8,7 @@ __author__ = 'sibirrer', 'austinpeel', 'aymgal'
 
 
 import numpy as np
+import jax
 import jax.numpy as jnp
 import herculens.Util.util as util
 import herculens.Util.param_util as param_util
@@ -232,8 +233,10 @@ class NIEMajorAxis(object):
 
     param_names = ['b', 's', 'q', 'center_x', 'center_y']
 
-    def __init__(self, diff=0.0000000001):  # WARNING: this diff causes large numerical innacuracies in hessian()!
-        self._diff = diff
+    # below this value of 1 - q^2, the deflection is computed from its series expansion
+    _round_limit = 1e-4
+
+    def __init__(self):
         super(NIEMajorAxis, self).__init__()
 
     def function(self, x, y, b, s, q):
@@ -246,25 +249,30 @@ class NIEMajorAxis(object):
         """
         returns df/dx and df/dy of the function
         """
-        q = jnp.clip(q, max=0.99999999)
         psi = self._psi(x, y, q, s)
-        f_x = b / jnp.sqrt(1. - q**2) * jnp.arctan(jnp.sqrt(1. - q**2) * x / (psi + s))
-        f_y = b / jnp.sqrt(1. - q**2) * jnp.arctanh(jnp.sqrt(1. - q**2) * y / (psi + q**2 * s))
+        z_x = x / (psi + s)
+        z_y = y / (psi + q**2 * s)
+        # f_x = b arctan(u z_x) / u and f_y = b arctanh(u z_y) / u, with u = sqrt(1 - q^2).
+        # Close to q = 1, where u is not resolved in single precision, use the expansion to order u^2
+        # (both branches are kept finite so that gradients are defined; |z_x|, |z_y| <= 1).
+        u2 = 1. - q**2
+        is_round = u2 < self._round_limit
+        u = jnp.sqrt(jnp.where(is_round, 0.25, u2))
+        f_x = b * jnp.where(is_round, z_x * (1. - u2 * z_x**2 / 3.), jnp.arctan(u * z_x) / u)
+        f_y = b * jnp.where(is_round, z_y * (1. + u2 * z_y**2 / 3.), jnp.arctanh(u * z_y) / u)
         return f_x, f_y
 
     def hessian(self, x, y, b, s, q):
         """
-        returns Hessian matrix of function d^2f/dx^2, d^f/dy^2, d^2/dxdy
+        returns Hessian matrix of function d^2f/dx^2, d^f/dy^2, d^2/dxdy,
+        by automatic differentiation of the deflection
         """
-        alpha_ra, alpha_dec = self.derivatives(x, y, b, s, q)
-        diff = self._diff
-        alpha_ra_dx, alpha_dec_dx = self.derivatives(x + diff, y, b, s, q)
-        alpha_ra_dy, alpha_dec_dy = self.derivatives(x, y + diff, b, s, q)
-
-        f_xx = (alpha_ra_dx - alpha_ra) / diff
-        f_xy = (alpha_ra_dy - alpha_ra) / diff
-        # f_yx = (alpha_dec_dx - alpha_dec)/diff
-        f_yy = (alpha_dec_dy - alpha_dec) / diff
+        x, y = jnp.broadcast_arrays(jnp.asarray(x, dtype=jnp.result_type(x, float)),
+                                    jnp.asarray(y, dtype=jnp.result_type(y, float)))
+        # the deflection at each position depends only on that position,
+        # hence the gradient of the sum gives the derivatives at each position
+        f_xx, f_xy = jax.grad(lambda x, y: jnp.sum(self.derivatives(x, y, b, s, q)[0]), argnums=(0, 1))(x, y)
+        f_yy = jax.grad(lambda x, y: jnp.sum(self.derivatives(x, y, b, s, q)[1]), argnums=1)(x, y)
         return f_xx, f_yy, f_xy
 
     @staticmethod
