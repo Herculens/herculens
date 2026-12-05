@@ -58,7 +58,9 @@ class MassModel(MassModelBase):
         kwargs : dict
             See docstring for MassModelBase.get_class_from_string()
         """
-        if not isinstance(profile_list, (list, tuple)):
+        if profile_list is None:
+            self.profile_type_list = []
+        elif not isinstance(profile_list, (list, tuple)):
             # useful when using a single profile
             self.profile_type_list = [profile_list]
         else:
@@ -457,7 +459,7 @@ class ZeroMassModel(MassModelBase):
         :param k: only evaluate the k-th lens model
         :return: magnification
         """
-        return jnp.zeros_like(x)
+        return jnp.ones_like(x)
 
 def flatten_func(self):
     children = ()

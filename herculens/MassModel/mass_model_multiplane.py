@@ -106,7 +106,7 @@ class MPMassModel(object):
             self.mp_profile_type_list = mp_mass_model_list
         elif instance_input:
             self.mass_models = [mm if mm is not None else zero_mass for mm in mp_mass_model_list]
-            self.mp_profile_type_list = [mm.func_list if mm is not None else None for mm in self.mass_models]
+            self.mp_profile_type_list = [mm.func_list if mm is not None else None for mm in mp_mass_model_list]
         else:
             raise ValueError(
                 "MPMassModel needs to be initialized either with a list of lists of strings (or None), "
