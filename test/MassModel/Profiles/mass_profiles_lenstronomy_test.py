@@ -6,6 +6,10 @@ import pytest
 import numpy as np
 import numpy.testing as npt
 import jax
+try:
+    from jax import enable_x64  # recent jax
+except ImportError:  # older jax (e.g. 0.7.0, the oldest supported version)
+    from jax.experimental import enable_x64
 
 import herculens as hcl
 from herculens.MassModel.Profiles.gaussian_potential import Gaussian
@@ -60,7 +64,7 @@ def _kwargs_ref(name, kwargs):
 def test_against_lenstronomy(name):
     profile, profile_ref, kwargs = CASES[name]
     kwargs_ref = _kwargs_ref(name, kwargs)
-    with jax.enable_x64(True):
+    with enable_x64(True):
         npt.assert_allclose(profile.function(X, Y, **kwargs),
                             profile_ref.function(X, Y, **kwargs_ref), rtol=1e-6, atol=1e-10)
         npt.assert_allclose(profile.derivatives(X, Y, **kwargs),

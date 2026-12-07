@@ -7,6 +7,10 @@ import numpy as np
 import numpy.testing as npt
 import jax
 import jax.numpy as jnp
+try:
+    from jax import enable_x64  # recent jax
+except ImportError:  # older jax (e.g. 0.7.0, the oldest supported version)
+    from jax.experimental import enable_x64
 
 import herculens as hcl
 from herculens.MassModel.Profiles.gaussian_potential import Gaussian
@@ -46,8 +50,15 @@ Y = np.array([0.41, 0.3, -1.2, -0.6], dtype=np.float32)
 
 @pytest.fixture(autouse=True)
 def single_precision():
-    # the default precision of JAX, which other test modules may change globally
-    with jax.enable_x64(False):
+    """Run every test of this module in single precision (float32, JAX's default).
+
+    Some numerical issues only appear in float32 (e.g. the circular limit of the NIE, or
+    finite-difference steps below float32 resolution), so these tests must not run in float64.
+    Several other test modules enable float64 globally at import (``jax_enable_x64``), which
+    would otherwise make the precision used here depend on the order in which modules are
+    collected. The previous setting is restored after each test.
+    """
+    with enable_x64(False):
         yield
 
 
