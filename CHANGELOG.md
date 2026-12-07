@@ -26,7 +26,7 @@
 * `PSF` of type 'PIXEL': a scalar (or default) variance boost map had the wrong shape and was truncated to an integer.
 * `PSF` of type 'NONE': `kernel_supersampling_factor` raised an `AttributeError`.
 * `NIE`, `SIE` (default backend) and `SIS` returned NaN in single precision (JAX default) for round profiles (`e1 = e2 = 0`, always the case for `SIS`). The NIE deflection now uses a series expansion close to `q = 1`, and `SIS` uses its own analytical expressions.
-* `NIE` (hence `SIE` and `SIS`) hessian was computed by finite differences: zero in single precision, ~1e-6 relative error in double precision. It is now computed by automatic differentiation. This affects `kappa`, `gamma` and `magnification` of models using these profiles. The `diff` argument of `NIEMajorAxis` is removed.
+* `NIE` (hence `SIE` and `SIS`) hessian was computed by finite differences: zero in single precision, ~1e-6 relative error in double precision. It is now computed by automatic differentiation. This affects `kappa`, `gamma` and `magnification` of models using these profiles.
 * `SIS.theta2rho` and `SIS.mass_3d` returned `None`, and `SIS.density` raised a `TypeError`.
 * `PointMass.function` and `ShearGammaPsi.function` (lensing potential) failed under `jax.jit` and `jax.grad`.
 * `PIEMD` and `DPIE` lost their `scale_flag` when passed as arguments to a jitted function.
