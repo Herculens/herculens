@@ -628,7 +628,7 @@ class MPMassModel(object):
             return eta_flat, eta_full
 
     def fermat_potential(self, ximg, yimg, kwargs_lens, eta_flat, i=0):
-        """
+        r"""
         Unscaled Fermat Potential \phi_{i, i+1} as defined in Eq. 17 and 18
         of Johnson, Fleury and Millon (2026) (https://arxiv.org/pdf/2602.02697)
         Assumed convention: eta convention for fermat potential
