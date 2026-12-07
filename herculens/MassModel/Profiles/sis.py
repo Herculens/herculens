@@ -8,6 +8,7 @@ __author__ = 'sibirrer', 'austinpeel', 'aymgal'
 
 
 import numpy as np
+import jax.numpy as jnp
 from herculens.MassModel.Profiles.sie import SIE
 
 
@@ -22,8 +23,8 @@ class SIS(object):
     fixed_default = {key: False for key in param_names}
     
     def __init__(self):
-        self.profile = SIE()
-        self._e = 1e-8
+        self.profile = SIE()  # used for the mass and density functions
+        self._r_min = 1e-15
         super(SIS, self).__init__()
 
     def function(self, x, y, theta_E, center_x=0, center_y=0):
@@ -36,7 +37,7 @@ class SIS(object):
         :param center_y:
         :return:
         """
-        return self.profile.function(x, y, theta_E, self._e, self._e, center_x, center_y)
+        return theta_E * self._radius(x - center_x, y - center_y)
 
     def derivatives(self, x, y, theta_E, center_x=0, center_y=0):
         """
@@ -48,7 +49,9 @@ class SIS(object):
         :param center_y:
         :return:
         """
-        return self.profile.derivatives(x, y, theta_E, self._e, self._e, center_x, center_y)
+        x_, y_ = x - center_x, y - center_y
+        r = self._radius(x_, y_)
+        return theta_E * x_ / r, theta_E * y_ / r
 
     def hessian(self, x, y, theta_E, center_x=0, center_y=0):
         """
@@ -60,7 +63,13 @@ class SIS(object):
         :param center_y:
         :return:
         """
-        return self.profile.hessian(x, y, theta_E, self._e, self._e, center_x, center_y)
+        x_, y_ = x - center_x, y - center_y
+        r3 = self._radius(x_, y_)**3
+        return theta_E * y_**2 / r3, theta_E * x_**2 / r3, - theta_E * x_ * y_ / r3
+
+    def _radius(self, x_, y_):
+        # radius bounded from below, such that values and gradients are finite at the center
+        return jnp.sqrt(jnp.maximum(x_**2 + y_**2, self._r_min**2))
 
     def theta2rho(self, theta_E):
         """
@@ -68,7 +77,7 @@ class SIS(object):
         :param theta_E:
         :return:
         """
-        self.profile.theta2rho(theta_E)
+        return self.profile.theta2rho(theta_E)
 
     def mass_3d(self, r, rho0):
         """
@@ -77,7 +86,7 @@ class SIS(object):
         :param rho0: density at angle=1
         :return: mass in angular units
         """
-        self.profile.mass_3d(r, rho0)
+        return self.profile.mass_3d(r, rho0)
 
     def mass_3d_lens(self, r, theta_E):
         """
@@ -143,7 +152,7 @@ class SIS(object):
         :param rho0: density at angle=1
         :return: density at r
         """
-        return self.profile.density(rho0)
+        return self.profile.density(r, rho0)
 
     def density_2d(self, x, y, rho0, center_x=0, center_y=0):
         """

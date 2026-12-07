@@ -8,6 +8,7 @@ __author__ = 'sibirrer', 'austinpeel', 'aymgal'
 
 
 import numpy as np
+import jax.numpy as jnp
 from herculens.Util import param_util
 
 
@@ -99,7 +100,7 @@ class ShearGammaPsi(object):
         """
         # change to polar coordinate
         r, phi = param_util.cart2polar(x-ra_0, y-dec_0)
-        f_ = 1. / 2 * gamma_ext * r ** 2 * np.cos(2 * (phi - psi_ext))
+        f_ = 1. / 2 * gamma_ext * r ** 2 * jnp.cos(2 * (phi - psi_ext))
         return f_
 
     def derivatives(self, x, y, gamma_ext, psi_ext, ra_0=0, dec_0=0):

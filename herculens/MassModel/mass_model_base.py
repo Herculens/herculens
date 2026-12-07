@@ -39,10 +39,7 @@ class MassModelBase(object):
             See docstring for get_class_from_string().
         """
         if profile_list is None:
-            self.func_list = []
-            self._pix_idx = None
-            self._num_func = 0
-            self._model_list = []
+            profile_list = []
         elif not isinstance(profile_list, (list, tuple)):
             raise TypeError("The profile list should be a list or a tuple.")
         self.func_list, self._pix_idx = self._load_model_instances(
@@ -127,9 +124,9 @@ class MassModelBase(object):
                     kwargs['no_complex_numbers'] = no_complex_numbers
                 return profile_class(**kwargs)
             elif profile_string == 'PIXELATED':
-                if pixel_interpol is None:
+                if pixel_interpol is not None:
                     kwargs['interpolation_type'] = pixel_interpol
-                if pixel_derivative_type is None:
+                if pixel_derivative_type is not None:
                     kwargs['derivative_type'] = pixel_derivative_type
                 return profile_class(**kwargs)
             elif profile_string == 'PIXELATED_FIXED':

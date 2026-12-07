@@ -37,15 +37,17 @@ def map_coord2pix(ra, dec, x_0, y_0, M):
     return x + x_0, y + y_0
 
 def array2image(array, nx=0, ny=0):
-    """Convert a 1d array into a 2d array.
+    """Convert a 1d array into a 2d image of shape (ny, nx).
 
-    Note: this only works when length of array is a perfect square, or else if
-    nx and ny are provided
+    The 1d array is ordered with x varying fastest, as returned by
+    `grid_from_coordinate_transform`. If nx or ny is not given, the image is
+    assumed square.
 
-    :param array: 1d array of image values
-    :type array: array of size n**2
-    :returns:  2d array
-    :raises: ValueError
+    :param array: 1d array of size nx * ny
+    :param nx: number of pixels along x (image columns)
+    :param ny: number of pixels along y (image rows)
+    :returns: 2d array of shape (ny, nx)
+    :raises: ValueError if nx or ny is not given and the array size is not a perfect square
     """
     if nx == 0 or ny == 0:
         # Avoid turning n into a JAX-traced object with jax.numpy.sqrt
@@ -54,7 +56,7 @@ def array2image(array, nx=0, ny=0):
             err_msg = f"Input array size {len(array)} is not a perfect square."
             raise ValueError(err_msg)
         nx, ny = n, n
-    image = array.reshape(int(nx), int(ny))
+    image = array.reshape(int(ny), int(nx))
     return image
 
 def image2array(image):

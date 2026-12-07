@@ -1,5 +1,43 @@
 # Changelog
 
+## Unreleased
+
+### New features
+
+* `Plotter.model_summary`: option `show_reduced_chi2_arc_mask` to also indicate the reduced chi2 over the source arc mask.
+
+### Fixes
+
+* `PixelGrid.plt_extent` was shrunk by half a pixel instead of widened along inverted axes (e.g. RA increasing to the left).
+* `PixelGrid.create_model_grid` placed the new grid off-center by one pixel when the x-axis is inverted or the grid is rotated. Pixelated source grids and plots of such data are shifted accordingly.
+* `PixelGrid.pixel_coordinates` were scrambled for non-square grids. `Util.util.array2image(array, nx, ny)` now returns an array of shape `(ny, nx)` (previously `(nx, ny)`). Note that `LensImage` does not support non-square images yet.
+* `Sersic.derivatives` (hence `LightModel.spatial_derivatives`) passed the profile parameters in the wrong order since 0.4.0, giving wrong derivatives (or a division by zero for `e1 = 0`).
+* Pixelated light profile: interpolated derivatives (`derivative_type='interpol'`, the default) had the wrong sign along inverted axes and were incorrect for rotated grids.
+* `MPLightModel.spatial_derivatives` raised a `TypeError` and did not skip planes without a light model. It now returns an array of shape (number of planes with light, 2, ...).
+* Pixelated light profile: `num_amplitudes` returned the number of pixels along x instead of the total number of pixels.
+* `Noise.C_D_model` ignored changes made after its first call (boost map, or noise map from `compute_noise_map_from_model`). It is no longer jitted itself: functions jitted by the user keep the noise settings they were compiled with.
+* `Noise`: the variance boost map was applied twice after `compute_noise_map_from_model` and not at all in `C_D`. It is now applied exactly once in `C_D` and `C_D_model`; the computed noise map does not include it.
+* `Noise.C_D_model`: a `background_rms` passed as argument was ignored if a value had been given to the constructor.
+* `Noise`: the exposure map given by the user was modified in place, and JAX arrays or NumPy scalars raised a `TypeError`.
+* `Noise.compute_noise_map_from_model` did not emit its warning when replacing an existing noise map.
+* `PSF` of type 'PIXEL': a supersampled kernel given by the user was not normalized, so point source fluxes were multiplied by its sum with `supersampling_convolution=True`.
+* `PSF` of type 'GAUSSIAN': the supersampled kernel was truncated at `truncation` arcsec instead of `truncation * fwhm` as for the native kernel (too small for `fwhm` > 1 arcsec, too large otherwise).
+* `PSF.set_pixel_size` did not update the cached supersampled kernel and blurring matrix.
+* `PSF` of type 'PIXEL': a scalar (or default) variance boost map had the wrong shape and was truncated to an integer.
+* `PSF` of type 'NONE': `kernel_supersampling_factor` raised an `AttributeError`.
+* `NIE`, `SIE` (default backend) and `SIS` returned NaN in single precision (JAX default) for round profiles (`e1 = e2 = 0`, always the case for `SIS`). The NIE deflection now uses a series expansion close to `q = 1`, and `SIS` uses its own analytical expressions.
+* `NIE` (hence `SIE` and `SIS`) hessian was computed by finite differences: zero in single precision, ~1e-6 relative error in double precision. It is now computed by automatic differentiation. This affects `kappa`, `gamma` and `magnification` of models using these profiles.
+* `SIS.theta2rho` and `SIS.mass_3d` returned `None`, and `SIS.density` raised a `TypeError`.
+* `PointMass.function` and `ShearGammaPsi.function` (lensing potential) failed under `jax.jit` and `jax.grad`.
+* `PIEMD` and `DPIE` lost their `scale_flag` when passed as arguments to a jitted function.
+* Gaussian mass profile: the default upper bound of `sigma_y` was 0.
+* Pixelated potential with `derivative_type='interpol'`: deflection angles had the wrong sign along inverted axes and were incorrect for rotated grids, and the `f_xy` hessian component was off by a factor `1 / pixel_size**2`.
+* `MassModel(['PIXELATED'])` (profile given as a string) raised a `ValueError`, and the `pixel_interpol` and `pixel_derivative_type` settings were ignored.
+* `PixelatedPotentialDirac.function` failed on 2D coordinate arrays. Its `derivatives` (which raised an `AttributeError`) now raise `NotImplementedError`, so the 'PIXELATED_DIRAC' option of `SensitivityMapping` remains unavailable.
+* `MassModel(None)` raised a `TypeError`; it now creates a model without profiles.
+* `ZeroMassModel.magnification` returned 0 instead of 1.
+* `MPMassModel.mp_profile_type_list` contained the profile list of a dummy model instead of `None` for planes without mass, when built from `MassModel` instances.
+
 ## 0.4.0 (2026-11-19)
 
 ### Compatibility

@@ -123,8 +123,12 @@ class PixelatedPotential(object):
             interp = BilinearInterpolator(self._y_coords, self._x_coords, pixels)
         else:
             interp = BicubicInterpolator(self._y_coords, self._x_coords, pixels)
-        f_x = interp(y_, x_, dy=1) / self._delta_x
-        f_y = interp(y_, x_, dx=1) / self._delta_y
+        # derivatives along pixel axes, converted to angular axes (chain rule)
+        f_xpix = interp(y_, x_, dy=1)
+        f_ypix = interp(y_, x_, dx=1)
+        M = self.pixel_grid.transform_angle2pix
+        f_x = M[0, 0] * f_xpix + M[1, 0] * f_ypix
+        f_y = M[0, 1] * f_xpix + M[1, 1] * f_ypix
         return f_x, f_y
 
     def _derivatives_autodiff(self, x, y, pixels):
@@ -162,9 +166,15 @@ class PixelatedPotential(object):
         x_, y_ = x_.reshape(*x.shape), y_.reshape(*y.shape)
         # second-oder derivatives can only be obtained with bicubic interpolation (or higher orders)
         interp = BicubicInterpolator(self._y_coords, self._x_coords, pixels)
-        f_xx = interp(y_, x_, dy=2) / self._delta_x**2
-        f_yy = interp(y_, x_, dx=2) / self._delta_y**2
-        f_xy = interp(y_, x_, dx=1, dy=1) /self._delta_x*self._delta_y
+        # second derivatives along pixel axes, converted to angular axes (H = M^T H_pix M)
+        f_xxpix = interp(y_, x_, dy=2)
+        f_yypix = interp(y_, x_, dx=2)
+        f_xypix = interp(y_, x_, dx=1, dy=1)
+        M = self.pixel_grid.transform_angle2pix
+        f_xx = M[0, 0]**2 * f_xxpix + 2 * M[0, 0] * M[1, 0] * f_xypix + M[1, 0]**2 * f_yypix
+        f_yy = M[0, 1]**2 * f_xxpix + 2 * M[0, 1] * M[1, 1] * f_xypix + M[1, 1]**2 * f_yypix
+        f_xy = (M[0, 0] * M[0, 1] * f_xxpix + (M[0, 0] * M[1, 1] + M[1, 0] * M[0, 1]) * f_xypix
+                + M[1, 0] * M[1, 1] * f_yypix)
         return f_xx, f_yy, f_xy
 
     def _hessian_autodiff(self, x, y, pixels):
@@ -184,10 +194,7 @@ class PixelatedPotential(object):
 
     def set_pixel_grid(self, pixel_grid):
         self._pixel_grid = pixel_grid
-        # compute the original pixel size (used for proper scaling of derivatives)
         x_grid, y_grid = self.pixel_grid.pixel_coordinates
-        self._delta_x = abs(x_grid[0, 1] - x_grid[0, 0])
-        self._delta_y = abs(y_grid[1, 0] - y_grid[0, 0])
         # ensure the coordinates are cartesian by converting angular to pixel units
         x_grid, y_grid = self.pixel_grid.map_coord2pix(util.image2array(x_grid), util.image2array(y_grid))
         x_grid, y_grid = util.array2image(x_grid), util.array2image(y_grid)
@@ -231,7 +238,8 @@ class PixelatedPotentialDirac(object):
 
         """
         # ensure the coordinates are cartesian by converting angular to pixel units
-        x_, y_ = self.pixel_grid.map_coord2pix(x, y)
+        x_, y_ = self.pixel_grid.map_coord2pix(x.flatten(), y.flatten())
+        x_, y_ = x_.reshape(*x.shape), y_.reshape(*y.shape)
         return jnp.where((x_ >= center_x - self.hss_x) & 
                          (x_ <= center_x + self.hss_x) & 
                          (y_ >= center_y - self.hss_y) & 
@@ -253,22 +261,7 @@ class PixelatedPotentialDirac(object):
             center in y-coordinate
 
         """
-        # ensure the coordinates are cartesian by converting angular to pixel units
-        x_, y_ = self.pixel_grid.map_coord2pix(x, y)
-        # the following array is at the input (x, y) resolution
-        rect_shape = int(np.sqrt(x_.size)), int(np.sqrt(y_.size))
-        pixels = self.function(x_, y_, psi, center_x, center_y).reshape(rect_shape)
-        # we the want to interpolate it to the resolution of the underlying pixelated grid
-        # first, get the axes of from input coordinates
-        x_coords, y_coords = np.reshape(x_, rect_shape)[0, :], np.reshape(y_, rect_shape)[:, 0]
-        # create the interpolator
-        interp = BicubicInterpolator(y_coords, x_coords, pixels)
-        # define the 2D coordinate underlying grid
-        x_grid, y_grid = np.meshgrid(self.pp.x_coords, self.pp.y_coords)
-        # the result is the pixels interpolated on the same grid as the underlying pixelated profile
-        pixels_grid = interp(y_grid, x_grid)
-        # call the derivatives on the underlying pixelated profile
-        return self.pp.derivatives(x_, y_, pixels_grid)
+        raise NotImplementedError("Computation of derivatives for PixelatedPotentialDirac is not implemented.")
 
     def hessian(self, x, y, psi, center_x, center_y):
         """Spatial second derivatives of the lensing potential.

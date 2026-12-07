@@ -249,13 +249,12 @@ class NIEMajorAxis(object):
         """
         returns df/dx and df/dy of the function
         """
-        q = jnp.clip(q, max=0.99999999)
         psi = self._psi(x, y, q, s)
         # The textbook expressions are
         #   f_x = b / sqrt(1 - q^2) * arctan(sqrt(1 - q^2) * x / (psi + s))
         #   f_y = b / sqrt(1 - q^2) * arctanh(sqrt(1 - q^2) * y / (psi + q^2 * s))
-        # which are 0/0 when q rounds to 1 (e.g. in single precision for small ellipticities,
-        # where the clipping above has no effect). We thus write them as
+        # which are 0/0 when q = 1 (or rounds to 1, e.g. in single precision for small
+        # ellipticities). We thus write them as
         # b * t * arctan(z) / z with z = sqrt(1 - q^2) * t, which is finite for z -> 0.
         one_minus_q2 = 1. - q**2
         t_x = x / (psi + s)

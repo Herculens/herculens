@@ -28,7 +28,8 @@ import numpy as np
 import jax
 import jax.numpy as jnp
 from astropy.cosmology import FlatLambdaCDM
-from jax_cosmo import Cosmology as JaxCosmology
+jax_cosmo = pytest.importorskip("jax_cosmo")
+JaxCosmology = jax_cosmo.Cosmology
 
 from herculens.MassModel.mass_model_multiplane import MPMassModel
 

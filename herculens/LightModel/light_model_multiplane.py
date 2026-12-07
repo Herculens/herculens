@@ -155,14 +155,16 @@ class MPLightModel(object):
         Returns
         -------
         array_like
-            Spatial derivatives of the source flux at a given position for each light plane
-            (first index of each corresponds to light plane).
+            Array of shape (number of planes with light, 2, *x[j].shape) containing the
+            derivatives along x and y for each plane that has a light model.
         '''
         k = self.k_expand(k)
         results = []
         for j in range(self.number_light_planes):
-            results.append(self.light_models[j].spatial_derivatives(
-                x[j], y[j], kwargs_list[j], k[j]
-            ))
+            if self.has_light[j]:
+                f_x, f_y = self.light_models[j].spatial_derivatives(
+                    x[j], y[j], kwargs_list[j], k[j]
+                )
+                results.append(jnp.stack([f_x, f_y]))
         return jnp.stack(results)
 

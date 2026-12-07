@@ -127,6 +127,7 @@ class Plotter(object):
         shear_field_type='external_single',
         show_lens_position=False,
         show_reduced_chi2=True,
+        show_reduced_chi2_arc_mask=False,
         only_pixelated_potential=False,
         shift_pixelated_potential='none',
         likelihood_mask=None,
@@ -186,7 +187,12 @@ class Plotter(object):
         show_lens_position : bool, optional
             Whether to show the lens position, by default False.
         show_reduced_chi2 : bool, optional
-            Whether to indicate the reduced chi2 in the model panel, by default True.
+            Whether to indicate the reduced chi2 in the residuals panel, by default True.
+        show_reduced_chi2_arc_mask : bool, optional
+            Whether to also indicate the reduced chi2 over the pixels that are in both
+            the source arc mask and the `likelihood_mask`. For multi-plane models, one value
+            is given per source plane with an arc mask. No effect if `show_reduced_chi2`
+            is False. By default False.
         only_pixelated_potential : bool, optional
             Whether to show only the pixelated potential, by default False.
         shift_pixelated_potential : str, optional
@@ -663,6 +669,19 @@ class Plotter(object):
                     data, model, kwargs_noise=kwargs_noise, mask=likelihood_mask,
                 )
                 text = r"$\chi^2_\nu={:.2f}$".format(red_chi2)
+                if show_reduced_chi2_arc_mask:
+                    arc_masks = self._get_labelled_arc_masks(lens_image)
+                    if len(arc_masks) == 0:
+                        warnings.warn("No source arc mask found: only the total reduced chi2 is shown.")
+                    else:
+                        values = [('tot', red_chi2)]
+                        for label, arc_mask in arc_masks:
+                            values.append((label, lens_image.reduced_chi2(
+                                data, model, kwargs_noise=kwargs_noise, mask=likelihood_mask*arc_mask,
+                            )))
+                        text = "\n".join(
+                            r"$\chi^2_{{\nu,\rm {}}}={:.2f}$".format(*v) for v in values
+                        )
                 ax.text(0.05, 0.05, text, color='black', fontsize=self.base_fontsize-4, 
                         horizontalalignment='left', verticalalignment='bottom',
                         transform=ax.transAxes, bbox={'color': 'white', 'alpha': 0.8})
@@ -1324,6 +1343,19 @@ class Plotter(object):
             norm_flux = self.norm_flux
         return norm_flux
     
+    @staticmethod
+    def _get_labelled_arc_masks(lens_image):
+        """Return a list of (label, mask), one per source arc mask set in lens_image."""
+        if isinstance(lens_image, MPLensImage):
+            # planes without arc mask have a mask filled with ones
+            return [
+                (rf"arc\,{i}", np.asarray(mask, dtype=float))
+                for i, mask in enumerate(lens_image.source_arc_masks)
+                if i > 0 and not np.all(mask)
+            ]
+        mask = getattr(lens_image, 'source_arc_mask', None)  # not defined for LensImage3D
+        return [] if mask is None else [('arc', np.asarray(mask, dtype=float))]
+
     @staticmethod
     def _plot_masks_contours(ax, lens_image, likelihood_mask=None, extent=None, alpha=0.5, color='red'):
         if likelihood_mask is not None:
